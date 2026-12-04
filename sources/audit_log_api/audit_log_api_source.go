@@ -48,7 +48,7 @@ func (s *AuditLogAPISource) Collect(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer client.Close()
+	defer func() { _ = client.Close() }()
 
 	sourceName := AuditLogAPISourceIdentifier
 	sourceEnrichmentFields := &schema.SourceEnrichment{
