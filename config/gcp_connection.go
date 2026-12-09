@@ -57,7 +57,10 @@ func (c *GcpConnection) GetClientOptions(ctx context.Context) ([]option.ClientOp
 		if err != nil {
 			return opts, fmt.Errorf("error reading credentials file: %v", err)
 		}
-		opts = append(opts, option.WithCredentialsJSON([]byte(contents)))
+		// The credentials may be a service account, authorized user, external account or impersonated
+		// service account file. WithAuthCredentialsJSON needs the type up front, so switching to it would
+		// break the types we do not name; keep the type-agnostic call.
+		opts = append(opts, option.WithCredentialsJSON([]byte(contents))) //nolint:staticcheck // SA1019: type of credentials file is user supplied
 	}
 
 	// quota project

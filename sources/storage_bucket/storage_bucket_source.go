@@ -110,7 +110,7 @@ func (s *GcpStorageBucketSource) DownloadArtifact(ctx context.Context, info *typ
 	if err != nil {
 		return fmt.Errorf("failed to get object reader: %s", err.Error())
 	}
-	defer reader.Close()
+	defer func() { _ = reader.Close() }()
 
 	localFilePath := path.Join(s.TempDir, info.Name)
 	if err := os.MkdirAll(path.Dir(localFilePath), 0755); err != nil {
@@ -121,7 +121,7 @@ func (s *GcpStorageBucketSource) DownloadArtifact(ctx context.Context, info *typ
 	if err != nil {
 		return fmt.Errorf("failed to create file, %w", err)
 	}
-	defer outFile.Close()
+	defer func() { _ = outFile.Close() }()
 
 	if _, err = io.Copy(outFile, reader); err != nil {
 		return fmt.Errorf("failed to write data to file, %w", err)
