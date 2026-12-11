@@ -23,8 +23,15 @@
     ]
   },
   "chores": {
-    "security-audit": { "off": true },
-    "secret-scan": { "off": true },
-    "dependabot-cant-fix": { "off": true }
+    "security-audit": {
+      "when": "tue week 3",
+      "areas": [
+        "GCP credentials, service account impersonation and token handling (config/gcp_connection.go)",
+        "storage bucket artifact discovery, download and writing to a local temp dir (sources/storage_bucket)",
+        "Cloud Logging audit log collection and API filter building (sources/audit_log_api)",
+        "audit log parsing and mapping of untrusted log entries (tables/audit_log)"
+      ]
+    },
+    "secret-scan": { "off": true }
   }
 }
