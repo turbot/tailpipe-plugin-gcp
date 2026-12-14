@@ -156,6 +156,41 @@ func checkPublishWorkflow(src string) error {
 	return nil
 }
 
+// checkCacheMode fails unless the workflow sets `cache-mode: none` at its top and no job (or step of a job) sets another
+// mode, so the run neither reads nor writes the Actions cache (issue #173).
+func checkCacheMode(name, src string) error {
+	var wf struct {
+		CacheMode *string `yaml:"cache-mode"`
+		Jobs      map[string]struct {
+			CacheMode *string        `yaml:"cache-mode"`
+			With      map[string]any `yaml:"with"`
+			Steps     []struct {
+				With map[string]any `yaml:"with"`
+			} `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal([]byte(src), &wf); err != nil {
+		return fmt.Errorf("cannot read %s: %w", name, err)
+	}
+	if wf.CacheMode == nil || *wf.CacheMode != "none" {
+		return fmt.Errorf("%s does not set `cache-mode: none` at its top", name)
+	}
+	for job, j := range wf.Jobs {
+		if j.CacheMode != nil {
+			return fmt.Errorf("job %s of %s sets cache-mode: %s", job, name, *j.CacheMode)
+		}
+		if v, ok := j.With["cache-mode"]; ok {
+			return fmt.Errorf("job %s of %s sets cache-mode: %v", job, name, v)
+		}
+		for _, step := range j.Steps {
+			if v, ok := step.With["cache-mode"]; ok {
+				return fmt.Errorf("a step of job %s in %s sets cache-mode: %v", job, name, v)
+			}
+		}
+	}
+	return nil
+}
+
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -175,6 +210,11 @@ func TestReleaseConfigOfThisRepo(t *testing.T) {
 	}
 	if err := checkPublishWorkflow(readFile(t, ".github/workflows/registry-publish.yml")); err != nil {
 		t.Errorf("registry-publish.yml: %v", err)
+	}
+	for _, f := range []string{"test-candidate.yml", "registry-publish.yml"} {
+		if err := checkCacheMode(f, readFile(t, ".github/workflows/"+f)); err != nil {
+			t.Errorf("%v", err)
+		}
 	}
 }
 
@@ -286,6 +326,24 @@ jobs:
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			expectErr(t, checkPublishWorkflow(tt.src), tt.wantErr)
+		})
+	}
+}
+
+func TestCheckCacheMode(t *testing.T) {
+	tests := []struct {
+		name, src, wantErr string
+	}{
+		{"none at the top", "cache-mode: none\njobs:\n  a:\n    runs-on: x\n", ""},
+		{"missing", "jobs:\n  a:\n    runs-on: x\n", "does not set `cache-mode: none`"},
+		{"another mode at the top", "cache-mode: read\njobs:\n  a:\n    runs-on: x\n", "does not set `cache-mode: none`"},
+		{"a job sets another mode", "cache-mode: none\njobs:\n  a:\n    cache-mode: read-write\n    runs-on: x\n", "job a of w.yml sets cache-mode: read-write"},
+		{"a called workflow is given another mode", "cache-mode: none\njobs:\n  a:\n    uses: o/r/.github/workflows/p.yml@abc\n    with:\n      cache-mode: read-write\n", "job a of w.yml sets cache-mode: read-write"},
+		{"a step is given another mode", "cache-mode: none\njobs:\n  a:\n    steps:\n      - uses: o/a@abc\n        with:\n          cache-mode: read\n", "a step of job a in w.yml sets cache-mode: read"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			expectErr(t, checkCacheMode("w.yml", tt.src), tt.wantErr)
 		})
 	}
 }
