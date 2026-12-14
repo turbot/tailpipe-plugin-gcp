@@ -54,7 +54,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Set Go up as the publish does: at the go line's version, with GOTOOLCHAIN=local (which actions/setup-go sets). The build
+      # Set Go up as the publish does: actions/setup-go at the go line's version, which sets GOTOOLCHAIN=local. The build
       # reaches go.mod's toolchain line only because .goreleaser.yml sets GOTOOLCHAIN=auto, which is what this job proves.
       - id: goline
         run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"

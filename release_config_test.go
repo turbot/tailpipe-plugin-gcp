@@ -1,7 +1,7 @@
 package main
 
 // These tests guard what makes the release binary static and built with the Go version this repo pins
-// (issue #334): go.mod pins the toolchain, .goreleaser.yml builds with cgo off and follows that pin, and the publish
+// (issue #168): go.mod pins the toolchain, .goreleaser.yml builds with cgo off and follows that pin, and the publish
 // workflow does not ask the shared workflow for a cgo build. The `release build` job in
 // .github/workflows/test-pr.yml checks the binaries themselves. scripts/check-go-latest-patch.sh runs only at release,
 // against go.dev, so TestCheckGoLatestPatchScript tries it here against a fixed release list.
