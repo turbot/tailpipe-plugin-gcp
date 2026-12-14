@@ -1,3 +1,7 @@
+## [0.7.0] - 2026-12-14
+
+- The plugin is now a static binary, so it starts on older Linux systems. CSV and JSONL tables (the billing report) now need Tailpipe v0.11.0 or later, and a config with an unknown field now fails to load. (#169)
+
 ## [0.6.1] - 2026-12-08
 
 - Recompiled plugin with tailpipe-plugin-sdk v0.10.1 and Go 1.26. (#149)
