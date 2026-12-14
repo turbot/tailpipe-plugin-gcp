@@ -16,9 +16,10 @@ builds:
       - arm64
     env:
       - CGO_ENABLED=0
-      # actions/setup-go sets GOTOOLCHAIN=local, which makes go ignore go.mod's `toolchain` line and build with the
-      # Go the runner has. auto switches to the toolchain line, the one place the release's Go version is pinned.
-      - GOTOOLCHAIN=auto
+      # Build with exactly the Go of go.mod's `toolchain` line, whatever Go the runner set up: actions/setup-go sets
+      # GOTOOLCHAIN=local, which ignores the toolchain line, and auto would keep a runner's Go newer than the line.
+      # Keep the two equal when the pin moves: release_config_test.go fails when they differ.
+      - GOTOOLCHAIN=go1.26.12
     flags:
       - -tags=netgo
     ldflags:

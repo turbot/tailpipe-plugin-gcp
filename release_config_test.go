@@ -1,7 +1,7 @@
 package main
 
 // These tests guard what makes the release binary static and built with the Go version this repo pins
-// (issue #168): go.mod pins the toolchain, .goreleaser.yml builds with cgo off and follows that pin, and the publish
+// (issue #168): go.mod pins the toolchain, .goreleaser.yml builds with cgo off and with exactly that pin, and the publish
 // workflow does not ask the shared workflow for a cgo build. The `release build` job in
 // .github/workflows/test-pr.yml checks the binaries themselves. scripts/check-go-latest-patch.sh runs only at release,
 // against go.dev, so TestCheckGoLatestPatchScript tries it here against a fixed release list.
@@ -26,22 +26,22 @@ var (
 )
 
 // checkGoMod fails unless go.mod pins an exact Go release on a `toolchain` line, so a build never
-// takes the version of the machine it runs on.
-func checkGoMod(src string) error {
+// takes the version of the machine it runs on. It returns that release, such as go1.26.12.
+func checkGoMod(src string) (string, error) {
 	goLine := goLineRe.FindStringSubmatch(src)
 	if goLine == nil {
-		return fmt.Errorf("go.mod has no go line")
+		return "", fmt.Errorf("go.mod has no go line")
 	}
 	tc := toolchainRe.FindStringSubmatch(src)
 	if tc == nil {
-		return fmt.Errorf("go.mod has no toolchain line: set `toolchain goX.Y.Z` to the Go version the release is built with")
+		return "", fmt.Errorf("go.mod has no toolchain line: set `toolchain goX.Y.Z` to the Go version the release is built with")
 	}
 	v := toolchainVers.FindStringSubmatch(tc[1])
 	if v == nil {
-		return fmt.Errorf("toolchain %q is not an exact release such as go1.26.12", tc[1])
+		return "", fmt.Errorf("toolchain %q is not an exact release such as go1.26.12", tc[1])
 	}
 	if goLine[1] != v[1] || goLine[2] != v[2] {
-		return fmt.Errorf("toolchain %s is not on the Go line of `go %s.%s`", tc[1], goLine[1], goLine[2])
+		return "", fmt.Errorf("toolchain %s is not on the Go line of `go %s.%s`", tc[1], goLine[1], goLine[2])
 	}
 	goPatch, tcPatch := 0, 0
 	if goLine[3] != "" {
@@ -49,9 +49,9 @@ func checkGoMod(src string) error {
 	}
 	tcPatch, _ = strconv.Atoi(v[3])
 	if tcPatch < goPatch {
-		return fmt.Errorf("toolchain %s is older than the go line %s", tc[1], goLine[0])
+		return "", fmt.Errorf("toolchain %s is older than the go line %s", tc[1], goLine[0])
 	}
-	return nil
+	return tc[1], nil
 }
 
 type goreleaserBuild struct {
@@ -72,8 +72,11 @@ type goreleaserConfig struct {
 }
 
 // checkGoreleaser fails unless every build is made with cgo off, nothing asks for an external
-// linker, GOTOOLCHAIN follows go.mod's toolchain line, and linux/amd64 and linux/arm64 are both built.
-func checkGoreleaser(src string) error {
+// linker, GOTOOLCHAIN names exactly pinned (go.mod's toolchain line), and linux/amd64 and linux/arm64 are both built.
+func checkGoreleaser(src, pinned string) error {
+	if pinned == "" {
+		return fmt.Errorf("go.mod pins no toolchain to hold GOTOOLCHAIN to")
+	}
 	var cfg goreleaserConfig
 	if err := yaml.Unmarshal([]byte(src), &cfg); err != nil {
 		return fmt.Errorf("cannot read .goreleaser.yml: %w", err)
@@ -86,13 +89,13 @@ func checkGoreleaser(src string) error {
 	}
 	built := map[string]bool{}
 	for _, b := range cfg.Builds {
-		cgoOff, toolchainAuto := false, false
+		cgoOff, toolchainPinned := false, false
 		for _, e := range b.Env {
 			switch {
-			case e == "GOTOOLCHAIN=auto":
-				toolchainAuto = true
+			case e == "GOTOOLCHAIN="+pinned:
+				toolchainPinned = true
 			case strings.HasPrefix(e, "GOTOOLCHAIN="):
-				return fmt.Errorf("build %q sets %s: only auto follows go.mod's toolchain line", b.ID, e)
+				return fmt.Errorf("build %q sets %s: set GOTOOLCHAIN=%s, go.mod's toolchain line, so the build uses exactly that Go", b.ID, e, pinned)
 			case e == "CGO_ENABLED=0":
 				cgoOff = true
 			case strings.HasPrefix(e, "CGO_ENABLED="):
@@ -104,8 +107,8 @@ func checkGoreleaser(src string) error {
 		if !cgoOff {
 			return fmt.Errorf("build %q does not set CGO_ENABLED=0 in env: GoReleaser would take cgo from the machine", b.ID)
 		}
-		if !toolchainAuto {
-			return fmt.Errorf("build %q does not set GOTOOLCHAIN=auto in env: actions/setup-go sets GOTOOLCHAIN=local, so the build would ignore go.mod's toolchain line", b.ID)
+		if !toolchainPinned {
+			return fmt.Errorf("build %q does not set GOTOOLCHAIN=%s in env: actions/setup-go sets GOTOOLCHAIN=local, so the build would use the runner's Go, not go.mod's toolchain line", b.ID, pinned)
 		}
 		for _, f := range b.Ldflags {
 			if strings.Contains(f, "-linkmode") || strings.Contains(f, "-extld") {
@@ -163,10 +166,11 @@ func readFile(t *testing.T, path string) string {
 }
 
 func TestReleaseConfigOfThisRepo(t *testing.T) {
-	if err := checkGoMod(readFile(t, "go.mod")); err != nil {
+	pinned, err := checkGoMod(readFile(t, "go.mod"))
+	if err != nil {
 		t.Errorf("go.mod: %v", err)
 	}
-	if err := checkGoreleaser(readFile(t, ".goreleaser.yml")); err != nil {
+	if err := checkGoreleaser(readFile(t, ".goreleaser.yml"), pinned); err != nil {
 		t.Errorf(".goreleaser.yml: %v", err)
 	}
 	if err := checkPublishWorkflow(readFile(t, ".github/workflows/registry-publish.yml")); err != nil {
@@ -189,7 +193,11 @@ func TestCheckGoMod(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			expectErr(t, checkGoMod(tt.src), tt.wantErr)
+			pinned, err := checkGoMod(tt.src)
+			expectErr(t, err, tt.wantErr)
+			if err == nil && !strings.Contains(tt.src, "toolchain "+pinned+"\n") {
+				t.Errorf("returned %q, which is not the toolchain line of %q", pinned, tt.src)
+			}
 		})
 	}
 }
@@ -205,7 +213,7 @@ builds:
       - arm64
     env:
       - CGO_ENABLED=0
-      - GOTOOLCHAIN=auto
+      - GOTOOLCHAIN=go1.26.12
     flags:
       - -tags=netgo
     ldflags:
@@ -215,18 +223,24 @@ builds:
 func TestCheckGoreleaser(t *testing.T) {
 	tests := []struct {
 		name, from, to, wantErr string
+		pinned                  string // go.mod's toolchain line; go1.26.12 when empty
 	}{
-		{"cgo off for every target", "", "", ""},
-		{"cgo turned on", "CGO_ENABLED=0", "CGO_ENABLED=1", "sets CGO_ENABLED=1"},
-		{"cgo left to the machine", "      - CGO_ENABLED=0\n", "", "does not set CGO_ENABLED=0"},
-		{"toolchain line ignored", "      - GOTOOLCHAIN=auto\n", "", "does not set GOTOOLCHAIN=auto"},
-		{"toolchain forced to the runner's Go", "GOTOOLCHAIN=auto", "GOTOOLCHAIN=local", "only auto follows"},
-		{"a C compiler set", "      - CGO_ENABLED=0\n", "      - CGO_ENABLED=0\n      - CC=aarch64-linux-gnu-gcc\n", "a C compiler"},
-		{"external linker", "-s -w", "-linkmode=external -s -w", "external linker"},
-		{"no linux arm64", "      - amd64\n      - arm64\n", "      - amd64\n", "no build for linux/arm64"},
-		{"no linux", "      - darwin\n      - linux\n", "      - darwin\n", "no build for linux/amd64"},
-		{"not goreleaser v2", "version: 2\n", "", "`version: 2` is missing"},
-		{"no builds", validGoreleaser, "version: 2\n", "no builds"},
+		{"cgo off for every target", "", "", "", ""},
+		{"cgo turned on", "CGO_ENABLED=0", "CGO_ENABLED=1", "sets CGO_ENABLED=1", ""},
+		{"cgo left to the machine", "      - CGO_ENABLED=0\n", "", "does not set CGO_ENABLED=0", ""},
+		{"toolchain left to the runner", "      - GOTOOLCHAIN=go1.26.12\n", "", "does not set GOTOOLCHAIN=go1.26.12", ""},
+		{"toolchain forced to the runner's Go", "GOTOOLCHAIN=go1.26.12", "GOTOOLCHAIN=local", "sets GOTOOLCHAIN=local", ""},
+		{"toolchain auto keeps a newer runner Go", "GOTOOLCHAIN=go1.26.12", "GOTOOLCHAIN=auto", "sets GOTOOLCHAIN=auto", ""},
+		{"toolchain pin may switch up", "GOTOOLCHAIN=go1.26.12", "GOTOOLCHAIN=go1.26.12+auto", "sets GOTOOLCHAIN=go1.26.12+auto", ""},
+		{"toolchain behind go.mod's pin", "", "", "sets GOTOOLCHAIN=go1.26.12: set GOTOOLCHAIN=go1.26.13", "go1.26.13"},
+		{"toolchain ahead of go.mod's pin", "GOTOOLCHAIN=go1.26.12", "GOTOOLCHAIN=go1.26.13", "sets GOTOOLCHAIN=go1.26.13: set GOTOOLCHAIN=go1.26.12", ""},
+		{"go.mod pins nothing", "", "", "pins no toolchain", "none"},
+		{"a C compiler set", "      - CGO_ENABLED=0\n", "      - CGO_ENABLED=0\n      - CC=aarch64-linux-gnu-gcc\n", "a C compiler", ""},
+		{"external linker", "-s -w", "-linkmode=external -s -w", "external linker", ""},
+		{"no linux arm64", "      - amd64\n      - arm64\n", "      - amd64\n", "no build for linux/arm64", ""},
+		{"no linux", "      - darwin\n      - linux\n", "      - darwin\n", "no build for linux/amd64", ""},
+		{"not goreleaser v2", "version: 2\n", "", "`version: 2` is missing", ""},
+		{"no builds", validGoreleaser, "version: 2\n", "no builds", ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -237,7 +251,14 @@ func TestCheckGoreleaser(t *testing.T) {
 				}
 				src = strings.Replace(src, tt.from, tt.to, 1)
 			}
-			expectErr(t, checkGoreleaser(src), tt.wantErr)
+			pinned := tt.pinned
+			switch pinned {
+			case "":
+				pinned = "go1.26.12"
+			case "none":
+				pinned = ""
+			}
+			expectErr(t, checkGoreleaser(src, pinned), tt.wantErr)
 		})
 	}
 }

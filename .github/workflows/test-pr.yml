@@ -54,8 +54,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Set Go up as the publish does: actions/setup-go at the go line's version, which sets GOTOOLCHAIN=local. The build
-      # reaches go.mod's toolchain line only because .goreleaser.yml sets GOTOOLCHAIN=auto, which is what this job proves.
+      # Set Go up with actions/setup-go, which sets GOTOOLCHAIN=local, as the shared publish workflow does (it pins its own
+      # Go version, not this repo's). Here it is the go line's version, older than the pin. The build still uses exactly
+      # go.mod's toolchain line because .goreleaser.yml sets GOTOOLCHAIN to it, which is what this job proves.
       - id: goline
         run: echo "version=$(sed -n 's/^go //p' go.mod)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
