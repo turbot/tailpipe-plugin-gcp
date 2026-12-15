@@ -250,6 +250,20 @@ func mapFromSDKType(item logging.Entry) (*AuditLog, error) {
 	return row, nil
 }
 
+// stringifyPrincipalValue turns a thirdPartyPrincipal value into a string.
+// Strings are kept as they are; any other value (object, array, number, bool, null)
+// is JSON-encoded, so a record with a nested value never panics the mapper.
+func stringifyPrincipalValue(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Sprintf("%v", v)
+	}
+	return string(b)
+}
+
 func mapFromBucketJson(itemBytes []byte) (*AuditLog, error) {
 
 	// make a struct for the json data
@@ -317,7 +331,7 @@ func mapFromBucketJson(itemBytes []byte) (*AuditLog, error) {
 			if log.ProtoPayload.AuthenticationInfo.ThirdPartyPrincipal != nil {
 				row.AuthenticationInfo.ThirdPartyPrincipal = make(map[string]string, len(log.ProtoPayload.AuthenticationInfo.ThirdPartyPrincipal))
 				for k, v := range log.ProtoPayload.AuthenticationInfo.ThirdPartyPrincipal {
-					row.AuthenticationInfo.ThirdPartyPrincipal[k] = v.(string)
+					row.AuthenticationInfo.ThirdPartyPrincipal[k] = stringifyPrincipalValue(v)
 				}
 			}
 
