@@ -36,7 +36,8 @@ or is meant to do. Where the code does not yet do it, the row says so and names 
 
 - **Threat:** a credential or token is written to a log, an error or a table, where someone else can read it.
 - **Control:** credentials are read only from the user's own connection config (a file path, inline contents, or the
-  `impersonate_*` fields) and handed straight to the Google client options. They are never logged: the plugin's
+  `impersonate_*` fields) or, when none is set, from Google's Application Default Credentials on the user's machine.
+  They are handed straight to the Google client options. They are never logged: the plugin's
   log lines name the bucket and layout, not the connection, and a failed read reports the path, not the contents.
   A change that logs, prints or stores a value from `GcpConnection` breaks this control.
 - **Note:** a credentials value that looks like a path is read from disk, and `~` is expanded. It comes from the user's
@@ -69,8 +70,9 @@ or is meant to do. Where the code does not yet do it, the row says so and names 
 `sources/audit_log_api`.
 
 - **Threat:** text from outside reaches the filter sent to the Logging API and changes which entries are read.
-- **Control:** the filter is built only from the user's config (the project, the collection time range) and a fixed list
-  of log types. A `log_types` value must be one of `activity`, `data_access`, `system_event` or `policy`: config
+- **Control:** the filter is built only from the user's config (the project, which may also come from the
+  `CLOUDSDK_CORE_PROJECT` or `GCP_PROJECT` environment variable, and the collection time range) and a fixed list of log
+  types. A `log_types` value must be one of `activity`, `data_access`, `system_event` or `policy`: config
   validation rejects any other, and the filter step ignores an unknown value. No text from a log record or a bucket is
   put in the filter.
 - **Note:** the project id is put in the filter as it is written in the user's config, not escaped. It is the user's own
