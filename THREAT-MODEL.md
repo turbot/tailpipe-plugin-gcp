@@ -27,8 +27,7 @@ the plugin:
 
 ## Boundaries and controls
 
-Each row is a place where data from outside reaches something the user owns. The *Control* column is what the code does
-or is meant to do. Where the code does not yet do it, the row says so and names the open issue.
+Each row is a place where data from outside reaches something the user owns, and the control the code applies there.
 
 ### 1. Connection credentials to the GCP clients
 
@@ -49,9 +48,8 @@ or is meant to do. Where the code does not yet do it, the row says so and names 
 
 - **Threat:** an object named with `..` segments (or an absolute path) is written outside the collection temp dir,
   over a file the user owns.
-- **Control:** the path a download is written to must stay inside the collection temp dir, whatever the object is named.
-- **Gap:** the download path is built from the object name with `path.Join`, which resolves `..` rather than refusing it,
-  so this control does not hold yet. Tracked in #176.
+- **Control:** `localArtifactPath` keeps each download inside the collection temp dir. It joins the object name to the
+  temp dir, and refuses the object with an error when the cleaned path is not inside it, whatever the object is named.
 
 ### 3. Bucket JSON and API log records to the mapper
 
@@ -59,11 +57,10 @@ or is meant to do. Where the code does not yet do it, the row says so and names 
 
 - **Threat:** a record with a field of an unexpected type crashes the collection (a panic), so one bad record stops the
   whole run, or lets an attacker hide activity by making collection fail.
-- **Control:** the mapper decodes into typed structs, returns an error for input it does not understand (an unsupported
-  source type, a payload that is not valid JSON). It must never panic on a record from outside, whatever type a field
-  has.
-- **Gap:** the third-party principal map is read with an unchecked type assertion, so a value that is not a string
-  panics. Tracked in #177.
+- **Control:** the mapper decodes into typed structs and returns an error for input it does not understand (an
+  unsupported source type, a payload that is not valid JSON). It must never panic on a record from outside, whatever type
+  a field has. `stringifyPrincipalValue` keeps a string value in the third-party principal map as it is and JSON-encodes
+  any other value (an object, array, number, bool or null).
 
 ### 4. The Cloud Logging filter
 
@@ -91,5 +88,4 @@ or is meant to do. Where the code does not yet do it, the row says so and names 
 ## Keeping this file true
 
 A change that adds a source, reads a new kind of outside data, writes to disk from outside input, or logs something
-from the connection updates this file in the same PR. Each *Gap* is removed when the issue it names closes, and the
-control's text is then the whole row.
+from the connection updates this file in the same PR.
