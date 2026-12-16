@@ -27,7 +27,7 @@ the plugin:
 
 ## Boundaries and controls
 
-Each row is a place where data from outside reaches something the user owns, and the control the code applies there.
+Each section below is a place where data from outside reaches something the user owns, and the control the code applies there.
 
 ### 1. Connection credentials to the GCP clients
 
@@ -38,7 +38,7 @@ Each row is a place where data from outside reaches something the user owns, and
   `impersonate_*` fields) or, when none is set, from Google's Application Default Credentials on the user's machine.
   They are handed straight to the Google client options. They are never logged: the plugin's
   log lines name the bucket and layout, not the connection, and a failed read reports the path, not the contents.
-  A change that logs, prints or stores a value from `GcpConnection` breaks this control.
+  A change that logs, prints or stores a credential or `impersonate_*` value from `GcpConnection` breaks this control.
 - **Note:** a credentials value that looks like a path is read from disk, and `~` is expanded. It comes from the user's
   config, so it is the user's own choice of file, not outside input.
 
@@ -59,8 +59,9 @@ Each row is a place where data from outside reaches something the user owns, and
   whole run, or lets an attacker hide activity by making collection fail.
 - **Control:** the mapper decodes into typed structs and returns an error for input it does not understand (an
   unsupported source type, a payload that is not valid JSON). It must never panic on a record from outside, whatever type
-  a field has. `stringifyPrincipalValue` keeps a string value in the third-party principal map as it is and JSON-encodes
-  any other value (an object, array, number, bool or null).
+  a field has. For bucket JSON records, `stringifyPrincipalValue` keeps a string value in the third-party principal map as it is and
+  JSON-encodes any other value (an object, array, number, bool or null); records from the Logging API come in as typed
+  protobuf values and are converted with `Value.String()`.
 
 ### 4. The Cloud Logging filter
 
