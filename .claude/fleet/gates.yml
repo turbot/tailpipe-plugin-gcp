@@ -45,7 +45,7 @@ kinds:
     checks: [build, unit, lint]
     show: [test]
   workflows:
-    paths: [".github/**", ".goreleaser.yml", "Makefile", ".gitignore"]
+    paths: [".github/**", ".goreleaser.yml", "Makefile", ".gitignore", "scripts/**"]
     show: [none]
   docs:
     paths: ["**/*.md", "docs/**", ".claude/**", "LICENSE"]
