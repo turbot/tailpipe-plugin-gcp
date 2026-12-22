@@ -1,3 +1,13 @@
+## [0.7.1] - 2026-12-22
+
+### Security
+
+- A storage bucket object whose name climbs out of the collection temp dir is now refused instead of downloaded. Before, such a name was written wherever its dot-dot segments pointed. (#179)
+
+### Bug fixes
+
+- A non-string `thirdPartyPrincipal` value in a bucket audit log record no longer crashes the plugin, so collection from that bucket carries on. (#180) (#180)
+
 ## [0.7.0] - 2026-12-14
 
 - The plugin is now a static binary, so it starts on older Linux systems. CSV and JSONL tables (the billing report) now need Tailpipe v0.11.0 or later, and a config with an unknown field now fails to load. (#169)
