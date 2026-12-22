@@ -8,7 +8,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path"
+	"path/filepath"
 
 	"cloud.google.com/go/storage"
 	"github.com/elastic/go-grok"
@@ -103,6 +103,13 @@ func (s *GcpStorageBucketSource) DiscoverArtifacts(ctx context.Context) error {
 }
 
 func (s *GcpStorageBucketSource) DownloadArtifact(ctx context.Context, info *types.ArtifactInfo) error {
+	// object names are chosen by whoever can write to the bucket, so refuse one that would land outside the temp dir
+	// before reading anything
+	localFilePath, err := localArtifactPath(s.TempDir, info.Name)
+	if err != nil {
+		return err
+	}
+
 	bucket := s.client.Bucket(s.Config.Bucket)
 	obj := bucket.Object(info.Name)
 
@@ -112,8 +119,7 @@ func (s *GcpStorageBucketSource) DownloadArtifact(ctx context.Context, info *typ
 	}
 	defer func() { _ = reader.Close() }()
 
-	localFilePath := path.Join(s.TempDir, info.Name)
-	if err := os.MkdirAll(path.Dir(localFilePath), 0755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(localFilePath), 0755); err != nil {
 		return fmt.Errorf("failed to create directory for file, %w", err)
 	}
 
@@ -130,6 +136,17 @@ func (s *GcpStorageBucketSource) DownloadArtifact(ctx context.Context, info *typ
 	downloadInfo := types.NewDownloadedArtifactInfo(info, localFilePath, reader.Attrs.Size)
 
 	return s.OnArtifactDownloaded(ctx, downloadInfo)
+}
+
+// localArtifactPath returns where the object with the given name is written: its name joined to tempDir.
+// It returns an error when the cleaned path is not inside tempDir, as for a name with dot-dot segments.
+func localArtifactPath(tempDir, objectName string) (string, error) {
+	localFilePath := filepath.Join(tempDir, filepath.FromSlash(objectName))
+	rel, err := filepath.Rel(tempDir, localFilePath)
+	if err != nil || rel == "." || !filepath.IsLocal(rel) {
+		return "", fmt.Errorf("refusing to download object %q: its path is not inside the collection temp dir", objectName)
+	}
+	return localFilePath, nil
 }
 
 func (s *GcpStorageBucketSource) getClient(ctx context.Context) (*storage.Client, error) {
